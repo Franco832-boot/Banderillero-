@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PropertyList>
+  <generic>
+    <output>
+      <line_separator>newline</line_separator>
+      <var_separator>,</var_separator>
+      <chunk>
+        <name>Latitude (deg)</name>
+        <type>double</type>
+        <format>%.9f</format>
+        <node>/position/latitude-deg</node>
+      </chunk>
+      <chunk>
+        <name>Longitude (deg)</name>
+        <type>double</type>
+        <format>%.9f</format>
+        <node>/position/longitude-deg</node>
+      </chunk>
+      <chunk>
+        <name>Altitude MSL (ft)</name>
+        <type>double</type>
+        <format>%.2f</format>
+        <node>/position/altitude-ft</node>
+      </chunk>
+      <chunk>
+        <name>True heading (deg)</name>
+        <type>double</type>
+        <format>%.4f</format>
+        <node>/orientation/heading-deg</node>
+      </chunk>
+      <chunk>
+        <name>True ground track (deg)</name>
+        <type>double</type>
+        <format>%.4f</format>
+        <node>/orientation/track-deg</node>
+      </chunk>
+      <chunk>
+        <name>Ground speed (kt)</name>
+        <type>double</type>
+        <format>%.3f</format>
+        <node>/velocities/groundspeed-kt</node>
+      </chunk>
+      <chunk>
+        <name>Elapsed time (s)</name>
+        <type>double</type>
+        <format>%.6f</format>
+        <node>/sim/time/elapsed-sec</node>
+      </chunk>
+    </output>
+  </generic>
+</PropertyList>
