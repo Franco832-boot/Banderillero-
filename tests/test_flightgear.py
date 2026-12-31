@@ -166,10 +166,10 @@ class LiveGuidanceTests(unittest.TestCase):
     def test_points_use_projected_position_and_loss_extinguishes_guidance(self):
         device = LiteStar()
         device.invalidate_sample()
-        device.press_menu()
-        device.select(-1)
-        device.select(-1)  # Squeeze requiere A, B y C.
-        device.press_enter()
+        device.select(1)
+        device.select(1)  # P3 requiere A/B/C.
+        for _ in range(4):
+            device.press_enter()
         device.swath_advance()
         self.assertEqual(device.pending_point, "A")
         self.assertEqual(device.bar_state(), BarState(("NO DATA", "", "", "")))
@@ -198,7 +198,7 @@ class LiveGuidanceTests(unittest.TestCase):
         self.assertEqual(device.bar_state(), BarState(("NO DATA", "", "", "")))
         device.update_sample(Sample(plane.project(*coordinates[2]), heading=12, speed=157, track=0))
         self.assertEqual(device.area, 0)
-        self.assertEqual(device.swath.number, 1)
+        self.assertEqual(device.swath.number, 0)
 
 
 if __name__ == "__main__":

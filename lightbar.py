@@ -1,15 +1,17 @@
-"""Vista del banderillero L7; los mandos viven en el controlador."""
+"""Vista del banderillero Satloc LiteStar original; los mandos viven en el controlador."""
 
 import tkinter as tk
-from tkinter import font
+from segments import draw_field
 
 from device import BarState
 from guidance import LEDS_PER_SIDE
 
 CASE_WIDTH = 854
-CASE_HEIGHT = 128
+CASE_HEIGHT = 345
+LAMPS_PER_HALF = 15
 LENS = "#232529"
-RED = "#ff4d4f"
+RED = "#ff3742"
+IVORY = "#fff0c5"
 GREEN = "#64ed8b"
 YELLOW = "#ffcf53"
 BLUE = "#59b8ff"
@@ -25,8 +27,6 @@ def dimmed(color: str, percent: int) -> str:
 class Lightbar(tk.Canvas):
     def __init__(self, parent, background):
         super().__init__(parent, width=CASE_WIDTH, height=CASE_HEIGHT, background=background, highlightthickness=0)
-        self.digit_family = font.nametofont("TkFixedFont", root=self).actual("family")
-        self.label_family = font.nametofont("TkDefaultFont", root=self).actual("family")
         self.state = BarState()
         self.brightness = 85
         self.phase = True
@@ -37,26 +37,29 @@ class Lightbar(tk.Canvas):
         self.delete("all")
         scale = min(event.width / CASE_WIDTH, event.height / CASE_HEIGHT)
 
-        self.create_polygon(16, 6, 838, 6, 852, 20, 852, 109, 838, 122, 16, 122, 2, 109, 2, 20,
-                            fill="#111318", outline="#52555c")
-        self.create_line(18, 11, 836, 11, fill="#6a6d74")
-        self.create_rectangle(24, 20, 830, 108, fill="#0a0b0e", outline="#30333a")
-        for x in (14, 840):
-            for y in (30, 98):
-                self.create_oval(x - 3, y - 3, x + 3, y + 3, fill="#2b2e34", outline="#090a0b")
-                self.create_line(x - 2, y + 1, x + 2, y - 1, fill="#0b0c0e")
-
-        self.create_text(39, 36, text="L7", fill="#afb4bc", anchor="w",
-                         font=(self.label_family, -max(1, round(13 * scale)), "bold"))
-        self.digits = tuple(
-            self.create_text(x, 65, fill=RED, font=(self.digit_family, -max(1, round(24 * scale)), "bold"))
-            for x in (132, 302, 552, 722)
-        )
-        self.upper = self._row(35)
-        self.lower = self._row(94)
+        # Dos ménsulas en L detrás de la carcasa, según la foto frontal.
+        for x, direction in ((24, 1), (830, -1)):
+            profile = [(0, 100), (64, 100), (64, 135), (22, 137),
+                       (22, 196), (111, 196), (72, 306), (5, 306), (0, 295)]
+            coordinates = [value for dx, y in profile for value in (x + direction * dx, y)]
+            self.create_polygon(*coordinates, fill="#1b1c1b", outline="#41423e")
+        self.create_rectangle(38, 13, 816, 122, fill="#171817", outline="#51534e", width=2)
+        self.create_rectangle(65, 23, 789, 106, fill="#0b0c0b", outline="#343630")
+        self.create_line(52, 115, 803, 115, fill="#4c4d47")
+        for x in (52, 802):
+            self.create_rectangle(x-8, 19, x+8, 111, fill="#20211f", outline="#101110")
+        centers = (163, 691)
+        for x in centers:
+            self.create_rectangle(x-60, 34, x+60, 83, fill="#211917", outline="#424039")
+        self.field_scale = scale
+        self.digits = tuple((event.width/2 + (x-CASE_WIDTH/2)*scale,
+                             (event.height-CASE_HEIGHT*scale)/2 + 48*scale) for x in centers)
+        self._display_cache = None
+        self.upper = self._row(40)
+        self.lower = self._row(80)
         center = CASE_WIDTH / 2
-        self.center = tuple(self._led(center, y, 4) for y in (35, 65, 94))
-        self.spray = (self._led(43, 94, 4), self._led(811, 94, 4))
+        self.center = tuple(self._led(center, y, 4) for y in (40, 60, 80))
+        self.spray = (self._led(226, 80, 4), self._led(628, 80, 4))
         self.scale("all", 0, 0, scale, scale)
         self.move("all", (event.width - CASE_WIDTH * scale) / 2, (event.height - CASE_HEIGHT * scale) / 2)
         self._render()
@@ -67,8 +70,8 @@ class Lightbar(tk.Canvas):
 
     def _row(self, y):
         center = CASE_WIDTH / 2
-        left = tuple(self._led(center - index * 19, y, 4) for index in range(1, LEDS_PER_SIDE + 1))
-        right = tuple(self._led(center + index * 19, y, 4) for index in range(1, LEDS_PER_SIDE + 1))
+        left = tuple(self._led(center - index * 13, y, 4) for index in range(1, LAMPS_PER_HALF + 1))
+        right = tuple(self._led(center + index * 13, y, 4) for index in range(1, LAMPS_PER_HALF + 1))
         return left, right
 
     def show(self, state: BarState, brightness: int, phase: bool) -> None:
@@ -84,8 +87,14 @@ class Lightbar(tk.Canvas):
     def _render(self):
         state = self.state
         red, green, yellow, blue = (dimmed(color, self.brightness) for color in (RED, GREEN, YELLOW, BLUE))
-        for item, value in zip(self.digits, state.fields):
-            self.itemconfigure(item, text=value, fill=red)
+        fields = (state.fields[0], state.fields[-1])
+        if self._display_cache != (fields, red):
+            self.delete("characters")
+            for (x, y), value in zip(self.digits, fields):
+                draw_field(self, x, y, value, self.field_scale, red)
+            self._display_cache = (fields, red)
+        if state.arrival_flash:
+            red, green, yellow, blue = "#ffcece", "#d2ffda", "#fffbd3", "#d8f4ff"
 
         upper = (max(0, -state.upper), max(0, state.upper))
         lower = (max(0, -state.lower), max(0, state.lower))
@@ -93,8 +102,9 @@ class Lightbar(tk.Canvas):
             upper = (LEDS_PER_SIDE, LEDS_PER_SIDE) if self.phase else (0, 0)
         if state.full_turn:
             lower = (LEDS_PER_SIDE, LEDS_PER_SIDE)
-        for row, levels in ((self.upper, upper), (self.lower, lower)):
-            for leds, count, color in zip(row, levels, (red, green)):
+        ivory = dimmed(IVORY, self.brightness) if not state.arrival_flash else "#ffffff"
+        for row, levels, colors in ((self.upper, upper, (red, ivory)), (self.lower, lower, (ivory, ivory))):
+            for leds, count, color in zip(row, levels, colors):
                 for index, led in enumerate(leds):
                     self.itemconfigure(led, fill=color if index < count else LENS)
 

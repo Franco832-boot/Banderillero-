@@ -1,7 +1,8 @@
 import unittest
+from math import nextafter, inf
 
 from device import LiteStar, MarkMenu, Sample
-from guidance import Line, Position, Reading, heading_error, led_levels
+from guidance import LED_THRESHOLDS, Line, Position, Reading, heading_error, led_levels
 
 
 class GuidanceTests(unittest.TestCase):
@@ -32,19 +33,35 @@ class GuidanceTests(unittest.TestCase):
         self.assertLess(self.line.guide(Position(0, 0), 0, -18, 18, True).angular, 0)
         self.assertGreater(self.line.guide(Position(0, 0), 0, 18, 18, True).angular, 0)
 
+    def test_table_matches_manual_in_centimeters(self):
+        expected = [
+            [15,30,60,90,120,150,180,210,240,270,300,600,900,1200,1500],
+            [30,60,90,120,240,360,480,600,900,1200,1500,1800,2400,3000,4500],
+            [60,120,180,240,360,480,600,750,1050,1500,2100,2850,3750,4800,6000],
+            [60,150,240,360,480,600,720,900,1140,1500,2250,3750,6000,9000,15000],
+            [90,210,450,1050,1950,3300,5100,7500,10500,13500,18000,22500,28500,36000,45000],
+            [150,300,450,600,750,900,1050,1500,2250,3000,4500,7500,12000,24000,45000],
+            [90,180,270,360,720,1440,2880,7500,12000,16500,21000,25500,30000,34500,39000],
+        ]
+        for profile, centimeters in enumerate(expected, 1):
+            self.assertEqual(LED_THRESHOLDS[profile], tuple(n / 100 for n in centimeters))
+
     def test_lateral_thresholds_sign_saturation_and_sensitivity(self):
-        self.assertEqual(led_levels(Reading(0.9143, 1.99), 3), (0, 0))
-        self.assertEqual(led_levels(Reading(0.9144, 2), 3), (1, 1))
-        self.assertEqual(led_levels(Reading(-1.8288, -5), 3), (-2, -2))
-        self.assertEqual(led_levels(Reading(-1.8288, -5), 6), (-1, -2))
-        self.assertEqual(led_levels(Reading(60, 180), 3), (10, 10))
+        self.assertEqual(sum(map(len, LED_THRESHOLDS.values())), 105)
+        for level, thresholds in LED_THRESHOLDS.items():
+            for index, meters in enumerate(thresholds, 1):
+                for sign in (-1, 1):
+                    for distance, count in ((nextafter(meters, 0), index-1), (meters, index),
+                                            (nextafter(meters, inf), index)):
+                        with self.subTest(level=level, distance=distance, sign=sign):
+                            self.assertEqual(led_levels(Reading(sign*distance, 0), level)[0], sign*count)
+        self.assertEqual(led_levels(Reading(1000, 180), 3), (15, 15))
 
 
 class CabControlsTests(unittest.TestCase):
     def setUp(self):
         self.device = LiteStar()
-        self.device.press_enter()
-        self.device.press_enter()
+        self.device.press_menu()
 
     def complete_ab(self):
         self.device.swath_advance()
@@ -86,7 +103,7 @@ class CabControlsTests(unittest.TestCase):
         self.assertEqual(state.fields[3], "50.0")
         self.device.swath_advance()
         self.assertFalse(self.device.returning)
-        self.assertEqual(self.device.swath.number, 1)
+        self.assertEqual(self.device.swath.number, 0)
 
     def test_display_fields_respond_to_sample_and_can_be_blank(self):
         self.complete_ab()
