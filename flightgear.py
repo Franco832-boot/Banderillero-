@@ -40,7 +40,12 @@ def parse_datagram(datagram: bytes) -> Telemetry:
     if len(datagram) > MAX_DATAGRAM_SIZE:
         raise ValueError("Datagrama demasiado largo.")
     fields = datagram.decode("ascii").strip().split(",")
-    latitude, longitude, altitude_ft, heading, track, speed_kt, elapsed = map(float, fields)
+    if len(fields) != 7:
+        raise ValueError("Cantidad de campos incorrecta.")
+    return telemetry_from_values(*map(float, fields))
+
+
+def telemetry_from_values(latitude, longitude, altitude_ft, heading, track, speed_kt, elapsed):
     if not all(map(isfinite, (latitude, longitude, altitude_ft, heading, track, speed_kt, elapsed))):
         raise ValueError("La telemetría contiene un valor no finito.")
     if not (-90 <= latitude <= 90 and -180 <= longitude <= 180 and speed_kt >= 0 and elapsed >= 0):

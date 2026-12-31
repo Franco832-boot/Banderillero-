@@ -11,7 +11,8 @@ import tkinter as tk
 from tkinter import ttk
 
 from device import LiteStar, MarkMenu, Mode, Sample, State
-from flightgear import PORT, Connection, FlightGearReceiver, LocalProjection
+from flightgear import Connection, LocalProjection
+from telemetry import TelemetryInput
 from guidance import Position
 from lightbar import Lightbar
 
@@ -25,7 +26,7 @@ FOCUS = "#83c2ff"
 
 
 class Simulator:
-    def __init__(self, window: tk.Tk, *, flightgear: bool = False):
+    def __init__(self, window: tk.Tk, *, flightgear: bool = False, fsx: bool = False):
         self.window = window
         self.manual_device = LiteStar(practice=True)
         self.live_device = LiteStar(practice=True)
@@ -37,8 +38,8 @@ class Simulator:
             device.knob = knob
         self.saved = (replace(settings), knob, self.flown)
         self.live_device.invalidate_sample()
-        self.live_source = tk.BooleanVar(window, flightgear)
-        self.receiver: FlightGearReceiver | None = None
+        self.live_source = tk.StringVar(window, "FSX Steam" if fsx else "FlightGear" if flightgear else "Manual")
+        self.receiver = TelemetryInput()
         self.projection: LocalProjection | None = None
         self.connection = tk.StringVar(window)
         self.east = tk.IntVar(window)
@@ -72,8 +73,8 @@ class Simulator:
         self.window.bind("<F12>", lambda _: self._toggle_tests())
         source = ttk.Frame(self.test_panel)
         source.grid(row=1, column=0, columnspan=4, sticky="ew")
-        for name, live in (("Manual", False), ("FlightGear", True)):
-            ttk.Radiobutton(source, text=name, variable=self.live_source, value=live,
+        for name in ("Manual", "FlightGear", "FSX Steam"):
+            ttk.Radiobutton(source, text=name, variable=self.live_source, value=name,
                             command=self._change_source).pack(side="left")
         ttk.Label(source, textvariable=self.connection).pack(side="left")
         ttk.Label(self.test_panel, textvariable=self.status).grid(row=2,column=0,columnspan=4)
@@ -88,12 +89,12 @@ class Simulator:
         self.joystick = Joystick(path, buttons)
         self._poll_controls()
         self._change_source()
-        self._poll_flightgear()
+        self._poll_telemetry()
         self._pulse()
 
     @property
     def device(self) -> LiteStar:
-        return self.live_device if self.live_source.get() else self.manual_device
+        return self.live_device if self.live_source.get() != "Manual" else self.manual_device
 
     def _configure_styles(self):
         style = ttk.Style(self.window)
@@ -194,7 +195,7 @@ class Simulator:
         self._refresh()
 
     def _change_source(self):
-        live = self.live_source.get()
+        live = self.live_source.get() != "Manual"
         if self.window.tk.call("tk", "windowingsystem") == "x11":
             # En Tk/X11, active pone WM_HINTS.input en False. La ventana no reclama foco.
             self.window.focusmodel("active" if live else "passive")
@@ -202,34 +203,22 @@ class Simulator:
         for scale in self.test_scales:
             scale.configure(state="disabled" if live else "normal")
 
-        if live and self.receiver is None:
-            try:
-                self.receiver = FlightGearReceiver()
-            except OSError as error:
-                self._connection_error(error)
-            else:
-                self.connection.set(f"FlightGear · {Connection.WAITING.value}")
-        elif not live:
-            self.close()
-            self.connection.set(f"FlightGear · {Connection.DISCONNECTED.value}")
+        self.receiver.select(self.live_source.get())
+        self.live_device.invalidate_sample()
+        self.connection.set(f"{self.receiver.source} · {self.receiver.status.value}" if live else "")
         self._refresh()
 
-    def _read_flightgear(self):
+    def _read_telemetry(self):
         receiver = self.receiver
-        if receiver is None:
+        if receiver.source == "Manual":
             return
         had_sample = self.live_device.sample is not None
         if receiver.status is Connection.DISCONNECTED:
             self.live_device.invalidate_sample()
-        try:
-            frame = receiver.poll()
-        except OSError as error:
-            self.close()
-            self._connection_error(error)
-            self._refresh()
-            return
-
-        status = f"FlightGear · {receiver.status.value}"
+        frame = receiver.poll()
+        status = f"{receiver.source} · {receiver.status.value}"
+        if receiver.error:
+            status += f" · {receiver.error}"
         if frame is None:
             self.live_device.invalidate_sample()
         else:
@@ -252,21 +241,16 @@ class Simulator:
         else:
             self._show_bar()
 
-    def _connection_error(self, error):
-        self.connection.set(f"FlightGear · Desconectado · UDP {PORT} · {error.strerror or error}")
-
-    def _poll_flightgear(self):
-        self._read_flightgear()
-        self.window.after(50, self._poll_flightgear)
+    def _poll_telemetry(self):
+        self._read_telemetry()
+        self.window.after(50, self._poll_telemetry)
 
     def close(self):
-        if self.receiver is not None:
-            self.receiver.close()
-            self.receiver = None
+        self.receiver.close()
         self.live_device.invalidate_sample()
 
     def _act(self, action):
-        self._read_flightgear()
+        self._read_telemetry()
         self.error = ""
         was_setup = self.device.mode is Mode.SETUP
         confirmed = False
@@ -278,11 +262,11 @@ class Simulator:
             self.flown = True
         if confirmed:
             self._persist()
-        if self.live_source.get() and was_setup and self.device.a is None and self.device.mode is Mode.GUIDANCE:
+        if self.live_source.get() != "Manual" and was_setup and self.device.a is None and self.device.mode is Mode.GUIDANCE:
             # Un trabajo nuevo empieza con su propio plano local.
             self.projection = None
             self.live_device.invalidate_sample()
-            self._read_flightgear()
+            self._read_telemetry()
         self._refresh()
 
     def _refresh(self):
@@ -295,7 +279,7 @@ class Simulator:
         if device.mode is Mode.SETUP:
             return "Setup · SELECT ajusta · ENTER avanza · MENU regresa"
         if device.sample is None:
-            return "Guidance · Esperando una posición válida de FlightGear."
+            return f"Guidance · Esperando una posición válida de {self.receiver.source}."
         if device.mark_menu is MarkMenu.SET:
             return "Guidance · Pulsa Manual Mark otra vez para guardar la posición."
         if device.mark_menu is MarkMenu.RETURN:
@@ -321,13 +305,15 @@ class Simulator:
 
 def main():
     parser = argparse.ArgumentParser(description="Simulador Satloc LiteStar")
-    parser.add_argument("--flightgear", action="store_true", help="empezar con la fuente UDP de FlightGear")
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--fsx", action="store_true", help="empezar con FSX Steam")
+    sources.add_argument("--flightgear", action="store_true", help="empezar con la fuente UDP de FlightGear")
     args = parser.parse_args()
     try:
         window = tk.Tk()
     except tk.TclError as error:
-        raise SystemExit(f"No se pudo abrir Tkinter. Usa una sesión gráfica de Debian.\n{error}") from error
-    simulator = Simulator(window, flightgear=args.flightgear)
+        raise SystemExit(f"No se pudo abrir Tkinter. Usa una sesión gráfica.\n{error}") from error
+    simulator = Simulator(window, flightgear=args.flightgear, fsx=args.fsx)
     try:
         window.mainloop()
     finally:

@@ -81,7 +81,7 @@ class Joystick:
         events = []
         try:
             if self.fd is None:
-                if monotonic() < self.retry_at:
+                if os.name == "nt" or monotonic() < self.retry_at:
                     return events
                 self.retry_at = monotonic() + 2
                 self.fd = os.open(self.path, os.O_RDONLY | os.O_NONBLOCK)
